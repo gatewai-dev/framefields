@@ -1,5 +1,19 @@
 # framefields
 
+## 3.0.3
+
+### Patch Changes
+
+- 19a0420: `exportModel({ animation })` and `render --model --animation` export the 3D scene's motion as glTF animation: every frame of the composition (or a `{ startFrame, durationFrames }` range) is sampled, and layer, instance, camera and light motion become translation, rotation and scale channels with redundant keys dropped. A layer that appears part-way or changes shape gets one child per shape with stepped visibility, and the clip lasts as long as the frames play. Exports skip the pixel readback, so they run about as fast as the frames render.
+- 574249f: `Backdrop` now keys one loop of its drift and repeats it, instead of a minute of keys. A backdrop in a film shorter than a minute no longer fails the render's QA with `animation_truncated`, and it keeps drifting for as long as the scene runs. Run `npx framefields add backdrop --overwrite` to update a copied component. A repeating animation track whose cycle is longer than its layer now plays its whole cycle: its keys past the end of the layer are no longer dropped, which used to shorten the cycle.
+- 64a6225: `Layer3D.clay`: Clayfield, a sculpture kept as a field and drawn per pixel, with no polygon count to choose. `ops` run in order: solids and brush strokes add, carve or intersect material (hard or smooth joins, per-op colors); `grab`, `twist` and `bulge` move what is already sculpted as an elastic solid would; `inflate` swells a region; `detail` adds procedural relief that fades below a pixel. `symmetry` mirrors the sculpture. It takes materials, lights and shadows like any mesh; glass, blended, textured and instanced draws, path tracing, physics and scatter use a mesh of the field.
+- d06d4ad: `Layer3D.instances` and `Layer3D.scatter` take `texture`: an image path or any layer (a video, a layout tree), drawn once a frame and worn by every instance through the mesh's UVs, multiplied by each instance's `color`.
+- d06d4ad: 3D layers that share an edge no longer show a hairline of whatever is behind them. A layer's outline in the multisampled 3D pass is now resolved per sample (a coverage mask) instead of fading over a pixel while still writing depth, so an edge pixel is drawn only where the layer covers it and never hides a neighbouring or later layer.
+- 64a6225: `comp.exportModel({ frame, outputPath })` and `framefields render <name> --model [--frame n]` write a frame's 3D scene as glTF 2.0 binary (`.glb`), the format Blender, Maya, Unreal, Unity and the web open. The file holds what the frame draws: meshes in their pose (morphs and skins applied, clay and SDF sculptures as triangles), layers on 3D planes as textured quads, instances as nodes sharing one mesh, PBR materials with their maps and Khronos extensions, the camera and the lights, in meters with y up. `skipped` lists what a frame drew that glTF cannot carry.
+- 3c412e0: The first frame no longer compiles every 3D pipeline. A 2D composition compiles none, and a 3D one compiles only those its scenes draw with. Compiling them all took about ten minutes on Windows with Direct3D 12.
+
+  `FRAMEFIELDS_DAWN_BACKEND` picks the GPU backend (`vulkan`, `d3d12`, `metal`, …) instead of Dawn's default.
+
 ## 3.0.2
 
 ### Patch Changes

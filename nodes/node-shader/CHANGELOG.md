@@ -1,5 +1,11 @@
 # @framefields/node-shader
 
+## 3.0.3
+
+### Patch Changes
+
+- 32db283: Keep a timed shader layer’s built-in seconds and frame uniforms on the same local clock. Custom signal uniforms continue to follow the composition clock.
+
 ## 3.0.2
 
 ## 3.0.1

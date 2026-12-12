@@ -13,9 +13,9 @@ import { type Environment3DFloor, linearRgb } from "../math3d/environment3d.js";
 import { BufferPool } from "../renderer2d/buffer-pool.js";
 import { lighting3dWgsl, lightsBindingsWgsl } from "../shaders/lighting3d.js";
 import {
-	BloomPipelineVariants,
-	createBasePipelines,
+	once,
 	type PipelineVariantBase,
+	PipelineVariants,
 } from "./pipeline-variants.js";
 
 const blurWgsl = /* wgsl */ `
@@ -248,7 +248,7 @@ fn fs_mrt_bloom(in: VsOut) -> FsOutputMrtBloom {
 `;
 
 export class FloorReflectionPipeline {
-	private blurPipeline: GPURenderPipeline;
+	private blurPipeline: () => GPURenderPipeline;
 	private blurBindGroupLayout: GPUBindGroupLayout;
 	private blurSampler: GPUSampler;
 	private blurPool: BufferPool;
@@ -258,9 +258,7 @@ export class FloorReflectionPipeline {
 	private floorSampler: GPUSampler;
 	private floorPool: BufferPool;
 
-	private pipelineSingle: GPURenderPipeline;
-	private pipelineMrt: GPURenderPipeline;
-	private bloomVariants: BloomPipelineVariants;
+	private variants: PipelineVariants;
 
 	constructor(
 		private device: GPUDevice,
@@ -270,10 +268,6 @@ export class FloorReflectionPipeline {
 		lightsLayout: GPUBindGroupLayout,
 		depthFormat: GPUTextureFormat = "depth24plus",
 	) {
-		const blurModule = device.createShaderModule({
-			label: "FloorBlurShader",
-			code: blurWgsl,
-		});
 		this.blurBindGroupLayout = device.createBindGroupLayout({
 			label: "FloorBlurBindGroupLayout",
 			entries: [
@@ -294,18 +288,24 @@ export class FloorReflectionPipeline {
 				},
 			],
 		});
-		this.blurPipeline = device.createRenderPipeline({
-			label: "FloorBlurPipeline",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [this.blurBindGroupLayout],
-			}),
-			vertex: { module: blurModule, entryPoint: "vs" },
-			fragment: {
-				module: blurModule,
-				entryPoint: "fs",
-				targets: [{ format }],
-			},
-			primitive: { topology: "triangle-list" },
+		this.blurPipeline = once(() => {
+			const module = device.createShaderModule({
+				label: "FloorBlurShader",
+				code: blurWgsl,
+			});
+			return device.createRenderPipeline({
+				label: "FloorBlurPipeline",
+				layout: device.createPipelineLayout({
+					bindGroupLayouts: [this.blurBindGroupLayout],
+				}),
+				vertex: { module, entryPoint: "vs" },
+				fragment: {
+					module,
+					entryPoint: "fs",
+					targets: [{ format }],
+				},
+				primitive: { topology: "triangle-list" },
+			});
 		});
 		this.blurSampler = device.createSampler({
 			label: "FloorBlurSampler",
@@ -388,10 +388,7 @@ export class FloorReflectionPipeline {
 			multisample: { count: sampleCount },
 		};
 
-		const { single, mrt } = createBasePipelines(device, base);
-		this.pipelineSingle = single;
-		this.pipelineMrt = mrt;
-		this.bloomVariants = new BloomPipelineVariants(device, base);
+		this.variants = new PipelineVariants(device, base);
 	}
 
 	applyBlur(
@@ -428,7 +425,7 @@ export class FloorReflectionPipeline {
 					},
 				],
 			});
-			pass.setPipeline(this.blurPipeline);
+			pass.setPipeline(this.blurPipeline());
 			pass.setBindGroup(0, bg);
 			pass.draw(3);
 			pass.end();
@@ -456,7 +453,7 @@ export class FloorReflectionPipeline {
 					},
 				],
 			});
-			pass.setPipeline(this.blurPipeline);
+			pass.setPipeline(this.blurPipeline());
 			pass.setBindGroup(0, bg);
 			pass.draw(3);
 			pass.end();
@@ -505,13 +502,7 @@ export class FloorReflectionPipeline {
 			],
 		});
 
-		pass.setPipeline(
-			useBloom
-				? this.bloomVariants.get(useMrt)
-				: useMrt
-					? this.pipelineMrt
-					: this.pipelineSingle,
-		);
+		pass.setPipeline(this.variants.get(useMrt, useBloom));
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, floorBindGroup);
 		pass.setBindGroup(2, reflBindGroup);

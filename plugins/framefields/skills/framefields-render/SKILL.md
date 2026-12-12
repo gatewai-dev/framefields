@@ -163,6 +163,7 @@ Names: letters, digits, `-`, `_`, `.` (≤ 64). `npx framefields renders [--json
 - **Work continues after `Rendered 100%`:** mixing decodes every clip's audio, then encode and mux. Not a hang; wait for `Done in …`.
 - Quiet phases print `Still …` lines after 10 s, 30 s, 70 s, then every 5 min. It's stuck only when no line arrives well past the last gap. Killing it leaves no video. Failures name their phase.
 - Run long exports in the background with the longest timeout available and read the output when done.
+- `FRAMEFIELDS_DAWN_BACKEND` picks the GPU backend Dawn uses: `vulkan`, `d3d12`, `d3d11`, `metal`, `opengl`, `opengles`. Unset, Dawn picks (D3D12 on Windows). Set it before the first render; a backend without an adapter throws.
 - `LOG_LEVEL=warn|debug`; `NODE_ENV=production` or `FRAMEFIELDS_LOG_FORMAT=json` gives pino JSON on stdout.
 - `onProgress` receives `{ phase, frame, totalFrames, elapsedMs, phaseProgress?, fps?, etaSec?, detail? }`; phases `prepare`, `render`, `audio`, `audio-encode`, `mux`, `convert` (GIF), `done`.
 
@@ -250,6 +251,7 @@ framefields falls back to the CPU with identical output for every feature (visio
 | Ghosted double in a cutout | Frames rendered out of order (grids, jumps) | Check vision with sequential frames or the export. |
 | Pause after `Rendered 100%` | Audio mix / encode / mux | Wait for `Still …` and `Done in …`. |
 | Script hangs after `Done in …` | Worker threads hold Node | `process.exit(0)`. |
+| First 3D frame takes minutes on Windows | D3D12 compiles large shaders slowly, in every new process | `FRAMEFIELDS_DAWN_BACKEND=vulkan`; the Vulkan driver caches them. |
 | Very slow on a Linux server | CPU adapter (lavapipe) | `describeGpu()`; fix the Vulkan driver (`vulkaninfo --summary`). |
 | Encoder fails to open (NVENC, `h264_rkmpp`) | framefields < 2.2 | Upgrade, or `FRAMEFIELDS_HW_CODECS=off`. |
 | Jump at a chunk seam | Mismatched chunk settings, or an effect reading wall-clock time | One commit and settings for all chunks; deterministic effects. |

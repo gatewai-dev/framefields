@@ -2,9 +2,9 @@ import { BufferPool } from "../renderer2d/buffer-pool.js";
 import { quad3dWgsl } from "../shaders/quad3d.js";
 import { fullCoverageView, matteLayoutEntry } from "./matte3d.js";
 import {
-	BloomPipelineVariants,
-	createBasePipelines,
+	once,
 	type PipelineVariantBase,
+	PipelineVariants,
 	writeModelTransform,
 } from "./pipeline-variants.js";
 import { SHADOW_DEPTH_STENCIL } from "./shadow-depth.js";
@@ -155,11 +155,9 @@ export function packMaterialParams(
 
 export class Quad3DPipeline {
 	private device: GPUDevice;
-	public pipelineSingle: GPURenderPipeline;
-	public pipelineMrt: GPURenderPipeline;
-	private bloomVariants: BloomPipelineVariants;
+	private variants: PipelineVariants;
 	/** Depth-only, alpha-tested: draws a caster into a shadow map. */
-	public pipelineShadow: GPURenderPipeline;
+	private shadowPipeline: () => GPURenderPipeline;
 	public cameraLayout: GPUBindGroupLayout;
 	public modelLayout: GPUBindGroupLayout;
 	public textureLayout: GPUBindGroupLayout;
@@ -278,25 +276,24 @@ export class Quad3DPipeline {
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			multisample: { count: sampleCount },
 		};
-		const { single, mrt } = createBasePipelines(device, base);
-		this.pipelineSingle = single;
-		this.pipelineMrt = mrt;
-		this.bloomVariants = new BloomPipelineVariants(device, base);
+		this.variants = new PipelineVariants(device, base);
 
-		this.pipelineShadow = device.createRenderPipeline({
-			label: "Quad3DPipelineShadow",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [
-					this.cameraLayout,
-					this.modelLayout,
-					this.textureLayout,
-				],
+		this.shadowPipeline = once(() =>
+			device.createRenderPipeline({
+				label: "Quad3DPipelineShadow",
+				layout: device.createPipelineLayout({
+					bindGroupLayouts: [
+						this.cameraLayout,
+						this.modelLayout,
+						this.textureLayout,
+					],
+				}),
+				vertex: vertexState,
+				fragment: { module, entryPoint: "fs_shadow", targets: [] },
+				depthStencil: SHADOW_DEPTH_STENCIL,
+				primitive: { topology: "triangle-list", cullMode: "none" },
 			}),
-			vertex: vertexState,
-			fragment: { module, entryPoint: "fs_shadow", targets: [] },
-			depthStencil: SHADOW_DEPTH_STENCIL,
-			primitive: { topology: "triangle-list", cullMode: "none" },
-		});
+		);
 
 		const vertices = new Float32Array([
 			-0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.5, -0.5, 0.0, 1.0, 0.0, 0.0,
@@ -465,13 +462,7 @@ export class Quad3DPipeline {
 		const modelBindGroup = this.packModel(data);
 		const textureBindGroup = this.textureBindGroup(texture, sampler);
 
-		pass.setPipeline(
-			useBloom
-				? this.bloomVariants.get(useMrt)
-				: useMrt
-					? this.pipelineMrt
-					: this.pipelineSingle,
-		);
+		pass.setPipeline(this.variants.get(useMrt, useBloom));
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, modelBindGroup);
 		pass.setBindGroup(2, textureBindGroup);
@@ -487,7 +478,7 @@ export class Quad3DPipeline {
 		sampler: GPUSampler,
 		data: ModelUniformData,
 	): void {
-		pass.setPipeline(this.pipelineShadow);
+		pass.setPipeline(this.shadowPipeline());
 		pass.setBindGroup(0, lightCameraBindGroup);
 		pass.setBindGroup(1, this.packModel(data));
 		pass.setBindGroup(2, this.textureBindGroup(texture, sampler));

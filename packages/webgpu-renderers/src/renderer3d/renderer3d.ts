@@ -96,6 +96,7 @@ import {
 	type MotionBlurPassOptions,
 	MotionBlurPipeline,
 } from "./motion-blur-pipeline.js";
+import { once } from "./pipeline-variants.js";
 import { Quad3DPipeline, type Relief3D } from "./quad3d-pipeline.js";
 import { SHADOW_DEPTH_FORMAT } from "./shadow-depth.js";
 import {
@@ -364,14 +365,15 @@ export class Renderer3D {
 	private device: GPUDevice;
 	public format: GPUTextureFormat;
 	public quad3dPipeline: Quad3DPipeline;
-	public slug3dPipeline: Slug3DPipeline;
-	public mesh3dPipeline: Mesh3DPipeline;
-	public audioMeshDeformPipeline: AudioMeshDeformPipeline;
-	private morphPipeline: MorphPipeline;
-	public swarm3dPipeline: Swarm3DPipeline;
-	public floorReflectionPipeline: FloorReflectionPipeline;
-	private clayPipeline: ClayPipeline;
-	private dofPipeline: GPURenderPipeline;
+	// Built by the first scene that uses them, through the getters below.
+	private slug3d?: Slug3DPipeline;
+	private mesh3d?: Mesh3DPipeline;
+	private audioMeshDeform?: AudioMeshDeformPipeline;
+	private morph?: MorphPipeline;
+	private swarm3d?: Swarm3DPipeline;
+	private floorReflection?: FloorReflectionPipeline;
+	private clay?: ClayPipeline;
+	private dofPipeline: () => GPURenderPipeline;
 	private dofBindGroupLayout: GPUBindGroupLayout;
 	private cameraPool: BufferPool;
 	private lightsPool: BufferPool;
@@ -469,41 +471,6 @@ export class Renderer3D {
 			"depth24plus",
 			sampleCount,
 		);
-		this.slug3dPipeline = new Slug3DPipeline(
-			device,
-			format,
-			"depth24plus",
-			this.quad3dPipeline.cameraLayout,
-			this.quad3dPipeline.lightsLayout,
-			sampleCount,
-		);
-		this.mesh3dPipeline = new Mesh3DPipeline(
-			device,
-			format,
-			"depth24plus",
-			this.quad3dPipeline.cameraLayout,
-			this.quad3dPipeline.lightsLayout,
-			sampleCount,
-		);
-		this.clayPipeline = new ClayPipeline(
-			device,
-			format,
-			"depth24plus",
-			this.quad3dPipeline.cameraLayout,
-			this.quad3dPipeline.lightsLayout,
-			sampleCount,
-		);
-		this.audioMeshDeformPipeline = new AudioMeshDeformPipeline(device);
-		this.morphPipeline = new MorphPipeline(device);
-		this.swarm3dPipeline = new Swarm3DPipeline(device);
-		this.floorReflectionPipeline = new FloorReflectionPipeline(
-			device,
-			format,
-			sampleCount,
-			this.quad3dPipeline.cameraLayout,
-			this.quad3dPipeline.lightsLayout,
-			"depth24plus",
-		);
 
 		this.cameraPool = new BufferPool(
 			320,
@@ -528,11 +495,6 @@ export class Renderer3D {
 		);
 
 		// Initialize DoF Bokeh Pipeline
-		const dofModule = device.createShaderModule({
-			label: "dof-bokeh.wgsl",
-			code: dofBokehWgsl,
-		});
-
 		this.dofBindGroupLayout = device.createBindGroupLayout({
 			label: "DoFBindGroupLayout",
 			entries: [
@@ -559,24 +521,93 @@ export class Renderer3D {
 			],
 		});
 
-		this.dofPipeline = device.createRenderPipeline({
-			label: "DoFBokehPipeline",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [this.dofBindGroupLayout],
-			}),
-			vertex: {
-				module: dofModule,
-				entryPoint: "vs_fullscreen",
-			},
-			fragment: {
-				module: dofModule,
-				entryPoint: "fs_dof",
-				targets: [{ format }],
-			},
-			primitive: {
-				topology: "triangle-list",
-			},
+		this.dofPipeline = once(() => {
+			const module = device.createShaderModule({
+				label: "dof-bokeh.wgsl",
+				code: dofBokehWgsl,
+			});
+			return device.createRenderPipeline({
+				label: "DoFBokehPipeline",
+				layout: device.createPipelineLayout({
+					bindGroupLayouts: [this.dofBindGroupLayout],
+				}),
+				vertex: {
+					module,
+					entryPoint: "vs_fullscreen",
+				},
+				fragment: {
+					module,
+					entryPoint: "fs_dof",
+					targets: [{ format }],
+				},
+				primitive: {
+					topology: "triangle-list",
+				},
+			});
 		});
+	}
+
+	get slug3dPipeline(): Slug3DPipeline {
+		this.slug3d ??= new Slug3DPipeline(
+			this.device,
+			this.format,
+			"depth24plus",
+			this.quad3dPipeline.cameraLayout,
+			this.quad3dPipeline.lightsLayout,
+			this.sampleCount,
+		);
+		return this.slug3d;
+	}
+
+	get mesh3dPipeline(): Mesh3DPipeline {
+		this.mesh3d ??= new Mesh3DPipeline(
+			this.device,
+			this.format,
+			"depth24plus",
+			this.quad3dPipeline.cameraLayout,
+			this.quad3dPipeline.lightsLayout,
+			this.sampleCount,
+		);
+		return this.mesh3d;
+	}
+
+	private get clayPipeline(): ClayPipeline {
+		this.clay ??= new ClayPipeline(
+			this.device,
+			this.format,
+			"depth24plus",
+			this.quad3dPipeline.cameraLayout,
+			this.quad3dPipeline.lightsLayout,
+			this.sampleCount,
+		);
+		return this.clay;
+	}
+
+	get audioMeshDeformPipeline(): AudioMeshDeformPipeline {
+		this.audioMeshDeform ??= new AudioMeshDeformPipeline(this.device);
+		return this.audioMeshDeform;
+	}
+
+	private get morphPipeline(): MorphPipeline {
+		this.morph ??= new MorphPipeline(this.device);
+		return this.morph;
+	}
+
+	get swarm3dPipeline(): Swarm3DPipeline {
+		this.swarm3d ??= new Swarm3DPipeline(this.device);
+		return this.swarm3d;
+	}
+
+	get floorReflectionPipeline(): FloorReflectionPipeline {
+		this.floorReflection ??= new FloorReflectionPipeline(
+			this.device,
+			this.format,
+			this.sampleCount,
+			this.quad3dPipeline.cameraLayout,
+			this.quad3dPipeline.lightsLayout,
+			"depth24plus",
+		);
+		return this.floorReflection;
 	}
 
 	/**
@@ -654,11 +685,11 @@ export class Renderer3D {
 		this.directLightsPool.reset();
 		this.instancePool.reset();
 		this.quad3dPipeline.resetPools();
-		this.slug3dPipeline.resetPools();
-		this.mesh3dPipeline.resetPools();
-		this.clayPipeline.resetPools();
-		this.audioMeshDeformPipeline.resetPools();
-		this.morphPipeline.resetPools();
+		this.slug3d?.resetPools();
+		this.mesh3d?.resetPools();
+		this.clay?.resetPools();
+		this.audioMeshDeform?.resetPools();
+		this.morph?.resetPools();
 	}
 
 	getOrCreateDepthTexture(width: number, height: number): GPUTexture {
@@ -2697,9 +2728,8 @@ export class Renderer3D {
 		target: GPUTextureView,
 		options: MotionBlurPassOptions = {},
 	): void {
-		const blur = (this.motionBlurPipeline ??= new MotionBlurPipeline(
-			this.device,
-		));
+		this.motionBlurPipeline ??= new MotionBlurPipeline(this.device);
+		const blur = this.motionBlurPipeline;
 		const usage =
 			GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
 		const tiles = (label: string, width: number, height: number) =>
@@ -3025,7 +3055,7 @@ export class Renderer3D {
 			],
 		});
 
-		pass.setPipeline(this.dofPipeline);
+		pass.setPipeline(this.dofPipeline());
 		pass.setBindGroup(0, bindGroup);
 		pass.draw(3); // Fullscreen triangle
 		pass.end();
@@ -3272,10 +3302,10 @@ export class Renderer3D {
 		this.msaaHdrTexture?.destroy();
 		this.hdrTexture?.destroy();
 		this.quad3dPipeline.destroy();
-		this.slug3dPipeline.destroy();
-		this.mesh3dPipeline.destroy();
-		this.morphPipeline.destroy();
-		this.floorReflectionPipeline.destroy();
+		this.slug3d?.destroy();
+		this.mesh3d?.destroy();
+		this.morph?.destroy();
+		this.floorReflection?.destroy();
 		this.reflectionColorTexture?.destroy();
 		this.reflectionMsaaColorTexture?.destroy();
 		this.reflectionDepthTexture?.destroy();

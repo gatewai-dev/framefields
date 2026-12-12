@@ -14,9 +14,9 @@ import {
 	packMeshModel,
 } from "../renderer3d/mesh3d-pipeline.js";
 import {
-	BloomPipelineVariants,
-	createBasePipelines,
+	once,
 	type PipelineVariantBase,
+	PipelineVariants,
 } from "../renderer3d/pipeline-variants.js";
 import { SHADOW_DEPTH_STENCIL } from "../renderer3d/shadow-depth.js";
 import {
@@ -388,10 +388,8 @@ const CLAY_UNIFORM_FLOATS = 32;
 export class ClayPipeline {
 	private layout: GPUBindGroupLayout;
 	private emptyGroup: GPUBindGroup;
-	private pipelineSingle: GPURenderPipeline;
-	private pipelineMrt: GPURenderPipeline;
-	private bloomVariants: BloomPipelineVariants;
-	private pipelineShadow: GPURenderPipeline;
+	private variants: PipelineVariants;
+	private shadowPipeline: () => GPURenderPipeline;
 	private modelPool: BufferPool;
 	private clayPool: BufferPool;
 	private buffers = new WeakMap<ClayField, ClayBuffers>();
@@ -470,29 +468,28 @@ export class ClayPipeline {
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			multisample: { count: sampleCount },
 		};
-		const { single, mrt } = createBasePipelines(device, base);
-		this.pipelineSingle = single;
-		this.pipelineMrt = mrt;
-		this.bloomVariants = new BloomPipelineVariants(device, base);
+		this.variants = new PipelineVariants(device, base);
 
-		const shadowModule = device.createShaderModule({
-			label: "clay-shadow.wgsl",
-			code: shadowWgsl,
-		});
-		this.pipelineShadow = device.createRenderPipeline({
-			label: "ClayPipelineShadow",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [cameraLayout, this.layout],
-			}),
-			vertex: { module: shadowModule, entryPoint: "vs_main" },
-			fragment: { module: shadowModule, entryPoint: "fs_shadow", targets: [] },
-			// The fragment writes its own biased depth.
-			depthStencil: {
-				format: SHADOW_DEPTH_STENCIL.format,
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-			},
-			primitive: { topology: "triangle-list", cullMode: "none" },
+		this.shadowPipeline = once(() => {
+			const module = device.createShaderModule({
+				label: "clay-shadow.wgsl",
+				code: shadowWgsl,
+			});
+			return device.createRenderPipeline({
+				label: "ClayPipelineShadow",
+				layout: device.createPipelineLayout({
+					bindGroupLayouts: [cameraLayout, this.layout],
+				}),
+				vertex: { module, entryPoint: "vs_main" },
+				fragment: { module, entryPoint: "fs_shadow", targets: [] },
+				// The fragment writes its own biased depth.
+				depthStencil: {
+					format: SHADOW_DEPTH_STENCIL.format,
+					depthWriteEnabled: true,
+					depthCompare: "less-equal",
+				},
+				primitive: { topology: "triangle-list", cullMode: "none" },
+			});
 		});
 	}
 
@@ -707,13 +704,7 @@ export class ClayPipeline {
 		useBloom: boolean,
 	): void {
 		if (field.brickCount === 0) return;
-		pass.setPipeline(
-			useBloom
-				? this.bloomVariants.get(useMrt)
-				: useMrt
-					? this.pipelineMrt
-					: this.pipelineSingle,
-		);
+		pass.setPipeline(this.variants.get(useMrt, useBloom));
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, this.bindGroup(field, data, true));
 		pass.setBindGroup(2, this.emptyGroup);
@@ -729,7 +720,7 @@ export class ClayPipeline {
 		modelMatrix: MeshUniformData["modelMatrix"],
 	): void {
 		if (field.brickCount === 0) return;
-		pass.setPipeline(this.pipelineShadow);
+		pass.setPipeline(this.shadowPipeline());
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, this.bindGroup(field, { modelMatrix }, false));
 		pass.draw(36);

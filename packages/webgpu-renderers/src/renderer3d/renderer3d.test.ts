@@ -39,29 +39,51 @@ describe("Renderer3D Subsystem", () => {
 		renderer3d = new Renderer3D(mockDevice, "rgba8unorm");
 	});
 
-	it("initializes Quad3DPipeline and DoF pipelines cleanly", () => {
+	it("compiles no pipeline before something is drawn", () => {
 		expect(renderer3d.format).toBe("rgba8unorm");
 		expect(renderer3d.quad3dPipeline).toBeDefined();
-		expect(mockDevice.createRenderPipeline).toHaveBeenCalled();
+		expect(renderer3d.mesh3dPipeline).toBeDefined();
+		expect(renderer3d.slug3dPipeline).toBeDefined();
+		expect(renderer3d.floorReflectionPipeline).toBeDefined();
+		expect(mockDevice.createRenderPipeline).not.toHaveBeenCalled();
+		expect(mockDevice.createComputePipeline).not.toHaveBeenCalled();
 	});
 
-	it("creates blended mesh and wireframe pipelines without depth writes", () => {
-		for (const label of [
-			"Mesh3DTransparentSingle",
-			"Mesh3DTransparentMrt",
-			"Mesh3DTransparentWireframeSingle",
-			"Mesh3DTransparentWireframeMrt",
-		]) {
-			expect(mockDevice.createRenderPipeline).toHaveBeenCalledWith(
-				expect.objectContaining({
-					label,
-					depthStencil: expect.objectContaining({
-						depthWriteEnabled: false,
-						depthCompare: "less-equal",
-					}),
-				}),
+	it("compiles the pipeline a draw needs, once; blended draws do not write depth", () => {
+		const mesh = {
+			positions: new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0]),
+			normals: new Float32Array(9),
+			uvs: new Float32Array(6),
+			indices: new Uint16Array([0, 1, 2]),
+		};
+		const draw = (options: { wireframe?: boolean; transparent?: boolean }) =>
+			renderer3d.drawMesh3D(
+				createMockRenderPassEncoder(),
+				{} as GPUBindGroup,
+				{} as GPUBindGroup,
+				mesh,
+				undefined,
+				options,
 			);
+		for (let frame = 0; frame < 2; frame++) {
+			draw({});
+			draw({ transparent: true });
+			draw({ wireframe: true });
+			draw({ wireframe: true, transparent: true });
 		}
+		const compiled = mockDevice.createRenderPipeline.mock.calls.map(
+			([d]: [GPURenderPipelineDescriptor]) => [
+				d.label,
+				d.primitive?.topology,
+				d.depthStencil?.depthWriteEnabled,
+			],
+		);
+		expect(compiled).toEqual([
+			["Mesh3DPipelineSingle", "triangle-list", true],
+			["Mesh3DTransparentSingle", "triangle-list", false],
+			["Mesh3DWireframeSingle", "line-list", true],
+			["Mesh3DTransparentWireframeSingle", "line-list", false],
+		]);
 	});
 
 	it("creates and caches depth textures for surface dimensions", () => {

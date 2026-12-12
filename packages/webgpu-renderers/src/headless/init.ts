@@ -1,3 +1,4 @@
+import { dawnFlags } from "../dawn.js";
 import { debugLog } from "../debug-log.js";
 import { installDOMGeometryGlobals } from "./dom-matrix.js";
 
@@ -19,7 +20,7 @@ export async function initHeadlessWebGPU(): Promise<void> {
 	}
 
 	if (!(globalThis as any).navigator?.gpu) {
-		const gpu = create([]);
+		const gpu = create(dawnFlags());
 		debugLog("[webgpu] Created headless GPU");
 		if (!(globalThis as any).navigator) {
 			try {

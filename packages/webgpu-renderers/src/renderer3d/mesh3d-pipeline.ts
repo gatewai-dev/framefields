@@ -4,9 +4,9 @@ import { meshVelocityWgsl } from "../shaders/mesh-velocity.js";
 import { mesh3dWgsl } from "../shaders/mesh3d.js";
 import { fullCoverageView, matteLayoutEntry } from "./matte3d.js";
 import {
-	BloomPipelineVariants,
-	createBasePipelines,
+	once,
 	type PipelineVariantBase,
+	PipelineVariants,
 	writeModelTransform,
 } from "./pipeline-variants.js";
 import { createLightsLayout } from "./quad3d-pipeline.js";
@@ -257,38 +257,27 @@ export function packMeshModel(out: Float32Array, data: MeshUniformData): void {
 	}
 }
 
+type MeshTopology = "triangle-list" | "line-list" | "point-list";
+
+interface TopologyPipelines {
+	opaque: PipelineVariants;
+	/** Blended over what is behind: tests depth without writing it. */
+	transparent: PipelineVariants;
+	/** Depth only (skinning included): draws a caster into a shadow map. */
+	shadow: () => GPURenderPipeline;
+}
+
+/** What a draw rasterizes: the mesh's own topology, or its edges. */
+function drawTopology(
+	meshBuffers: GPUMeshBuffers,
+	wireframe: boolean,
+): MeshTopology {
+	return wireframe ? "line-list" : (meshBuffers.topology ?? "triangle-list");
+}
+
 export class Mesh3DPipeline {
 	private device: GPUDevice;
-	public pipelineSingle: GPURenderPipeline;
-	public pipelineMrt: GPURenderPipeline;
-	private bloomVariants: BloomPipelineVariants;
-	private wireSingle: GPURenderPipeline;
-	private wireMrt: GPURenderPipeline;
-	private wireBloom: BloomPipelineVariants;
-	private wireShadow: GPURenderPipeline;
-	private pointPipelines: {
-		single: GPURenderPipeline;
-		mrt: GPURenderPipeline;
-		bloom: BloomPipelineVariants;
-	};
-	private transparentPointPipelines: {
-		single: GPURenderPipeline;
-		mrt: GPURenderPipeline;
-		bloom: BloomPipelineVariants;
-	};
-	private pointShadow: GPURenderPipeline;
-	private transparentPipelines: {
-		single: GPURenderPipeline;
-		mrt: GPURenderPipeline;
-		bloom: BloomPipelineVariants;
-	};
-	private transparentWirePipelines: {
-		single: GPURenderPipeline;
-		mrt: GPURenderPipeline;
-		bloom: BloomPipelineVariants;
-	};
-	/** Depth only (skinning included): draws a caster into a shadow map. */
-	public pipelineShadow: GPURenderPipeline;
+	private pipelines: Record<MeshTopology, TopologyPipelines>;
 	public cameraLayout: GPUBindGroupLayout;
 	public modelLayout: GPUBindGroupLayout;
 	public textureLayout: GPUBindGroupLayout;
@@ -459,106 +448,81 @@ export class Mesh3DPipeline {
 			],
 		});
 
-		const base: PipelineVariantBase = {
-			label: "Mesh3DPipeline",
-			layout: pipelineLayout,
-			vertex: vertexState,
-			module,
-			format,
-			depthStencil: {
-				format: depthFormat,
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-			},
-			primitive: { topology: "triangle-list", cullMode: "none" },
-			multisample: { count: sampleCount },
-		};
-		const { single, mrt } = createBasePipelines(device, base);
-		this.pipelineSingle = single;
-		this.pipelineMrt = mrt;
-		this.bloomVariants = new BloomPipelineVariants(device, base);
-		const wireBase: PipelineVariantBase = {
-			...base,
-			label: "Mesh3DWireframe",
-			primitive: { topology: "line-list" },
-		};
-		const wire = createBasePipelines(device, wireBase);
-		this.wireSingle = wire.single;
-		this.wireMrt = wire.mrt;
-		this.wireBloom = new BloomPipelineVariants(device, wireBase);
-		const transparentBase: PipelineVariantBase = {
-			...base,
-			label: "Mesh3DTransparent",
-			depthStencil: { ...base.depthStencil, depthWriteEnabled: false },
-		};
-		const transparentWireBase: PipelineVariantBase = {
-			...transparentBase,
-			label: "Mesh3DTransparentWireframe",
-			primitive: wireBase.primitive,
-		};
-		this.transparentPipelines = {
-			...createBasePipelines(device, transparentBase),
-			bloom: new BloomPipelineVariants(device, transparentBase),
-		};
-		this.transparentWirePipelines = {
-			...createBasePipelines(device, transparentWireBase),
-			bloom: new BloomPipelineVariants(device, transparentWireBase),
-		};
-		const pointBase: PipelineVariantBase = {
-			...base,
-			label: "Mesh3DPoints",
-			primitive: { topology: "point-list" },
-		};
-		const transparentPointBase: PipelineVariantBase = {
-			...pointBase,
-			label: "Mesh3DTransparentPoints",
-			depthStencil: { ...base.depthStencil, depthWriteEnabled: false },
-		};
-		this.pointPipelines = {
-			...createBasePipelines(device, pointBase),
-			bloom: new BloomPipelineVariants(device, pointBase),
-		};
-		this.transparentPointPipelines = {
-			...createBasePipelines(device, transparentPointBase),
-			bloom: new BloomPipelineVariants(device, transparentPointBase),
-		};
-		this.pointShadow = device.createRenderPipeline({
-			label: "Mesh3DPointShadow",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [this.cameraLayout, this.modelLayout],
-			}),
-			vertex: vertexState,
-			depthStencil: {
-				format: SHADOW_DEPTH_STENCIL.format,
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-			},
-			primitive: { topology: "point-list" },
+		const shadowLayout = device.createPipelineLayout({
+			bindGroupLayouts: [this.cameraLayout, this.modelLayout],
 		});
-		this.wireShadow = device.createRenderPipeline({
-			label: "Mesh3DWireframeShadow",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [this.cameraLayout, this.modelLayout],
-			}),
-			vertex: vertexState,
-			// WebGPU prohibits depth bias on line topology.
-			depthStencil: {
-				format: SHADOW_DEPTH_STENCIL.format,
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-			},
-			primitive: { topology: "line-list" },
-		});
-
-		this.pipelineShadow = device.createRenderPipeline({
-			label: "Mesh3DPipelineShadow",
-			layout: device.createPipelineLayout({
-				bindGroupLayouts: [this.cameraLayout, this.modelLayout],
-			}),
-			vertex: vertexState,
-			depthStencil: SHADOW_DEPTH_STENCIL,
-			primitive: { topology: "triangle-list", cullMode: "none" },
-		});
+		const pipelines = (
+			topology: MeshTopology,
+			labels: { opaque: string; transparent: string; shadow: string },
+			shadowDepth: GPUDepthStencilState,
+		): TopologyPipelines => {
+			const base: PipelineVariantBase = {
+				label: labels.opaque,
+				layout: pipelineLayout,
+				vertex: vertexState,
+				module,
+				format,
+				depthStencil: {
+					format: depthFormat,
+					depthWriteEnabled: true,
+					depthCompare: "less-equal",
+				},
+				primitive: { topology, cullMode: "none" },
+				multisample: { count: sampleCount },
+			};
+			return {
+				opaque: new PipelineVariants(device, base),
+				transparent: new PipelineVariants(device, {
+					...base,
+					label: labels.transparent,
+					depthStencil: { ...base.depthStencil, depthWriteEnabled: false },
+				}),
+				shadow: once(() =>
+					device.createRenderPipeline({
+						label: labels.shadow,
+						layout: shadowLayout,
+						vertex: vertexState,
+						depthStencil: shadowDepth,
+						primitive: base.primitive,
+					}),
+				),
+			};
+		};
+		// WebGPU prohibits depth bias on line and point topologies.
+		const unbiased: GPUDepthStencilState = {
+			format: SHADOW_DEPTH_STENCIL.format,
+			depthWriteEnabled: true,
+			depthCompare: "less-equal",
+		};
+		this.pipelines = {
+			"triangle-list": pipelines(
+				"triangle-list",
+				{
+					opaque: "Mesh3DPipeline",
+					transparent: "Mesh3DTransparent",
+					shadow: "Mesh3DPipelineShadow",
+				},
+				SHADOW_DEPTH_STENCIL,
+			),
+			"line-list": pipelines(
+				"line-list",
+				{
+					opaque: "Mesh3DWireframe",
+					transparent: "Mesh3DTransparentWireframe",
+					shadow: "Mesh3DWireframeShadow",
+				},
+				unbiased,
+			),
+			"point-list": pipelines(
+				"point-list",
+				{
+					opaque: "Mesh3DPoints",
+					transparent: "Mesh3DTransparentPoints",
+					shadow: "Mesh3DPointShadow",
+				},
+				unbiased,
+			),
+		};
 
 		// 1x1 White dummy texture
 		this.defaultWhiteTexture = device.createTexture({
@@ -705,33 +669,10 @@ export class Mesh3DPipeline {
 		if (wireframe && !meshBuffers.wireIndexBuffer) {
 			throw new Error("Wireframe requires mesh buffers with edge indices");
 		}
-		const line = wireframe || meshBuffers.topology === "line-list";
-		const variants =
-			meshBuffers.topology === "point-list"
-				? data.transparent
-					? this.transparentPointPipelines
-					: this.pointPipelines
-				: data.transparent
-					? line
-						? this.transparentWirePipelines
-						: this.transparentPipelines
-					: line
-						? {
-								single: this.wireSingle,
-								mrt: this.wireMrt,
-								bloom: this.wireBloom,
-							}
-						: {
-								single: this.pipelineSingle,
-								mrt: this.pipelineMrt,
-								bloom: this.bloomVariants,
-							};
+		const { opaque, transparent } =
+			this.pipelines[drawTopology(meshBuffers, wireframe)];
 		pass.setPipeline(
-			useBloom
-				? variants.bloom.get(useMrt)
-				: useMrt
-					? variants.mrt
-					: variants.single,
+			(data.transparent ? transparent : opaque).get(useMrt, useBloom),
 		);
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, modelBindGroup);
@@ -774,13 +715,9 @@ export class Mesh3DPipeline {
 		if (wireframe && !meshBuffers.wireIndexBuffer) {
 			throw new Error("Wireframe requires mesh buffers with edge indices");
 		}
-		const topology: GPUPrimitiveTopology =
-			meshBuffers.topology === "point-list"
-				? "point-list"
-				: wireframe || meshBuffers.topology === "line-list"
-					? "line-list"
-					: "triangle-list";
-		pass.setPipeline(this.velocityPipeline(topology));
+		pass.setPipeline(
+			this.velocityPipeline(drawTopology(meshBuffers, wireframe)),
+		);
 		pass.setBindGroup(0, velocityCameraBindGroup);
 		pass.setBindGroup(1, now);
 		pass.setBindGroup(2, before);
@@ -923,11 +860,7 @@ export class Mesh3DPipeline {
 			throw new Error("Wireframe requires mesh buffers with edge indices");
 		}
 		pass.setPipeline(
-			meshBuffers.topology === "point-list"
-				? this.pointShadow
-				: wireframe || meshBuffers.topology === "line-list"
-					? this.wireShadow
-					: this.pipelineShadow,
+			this.pipelines[drawTopology(meshBuffers, wireframe)].shadow(),
 		);
 		pass.setBindGroup(0, lightCameraBindGroup);
 		pass.setBindGroup(1, this.packModel(data));

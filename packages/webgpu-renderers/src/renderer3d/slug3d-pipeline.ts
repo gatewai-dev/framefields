@@ -6,9 +6,8 @@ import type { SlugFont } from "../slug/slug-loader.js";
 import { fullCoverageView, matteLayoutEntry } from "./matte3d.js";
 import { VELOCITY_DEPTH_FORMAT, VELOCITY_FORMAT } from "./mesh3d-pipeline.js";
 import {
-	BloomPipelineVariants,
-	createBasePipelines,
 	type PipelineVariantBase,
+	PipelineVariants,
 } from "./pipeline-variants.js";
 import {
 	type MaterialUniformData,
@@ -56,9 +55,7 @@ const INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = [
 /** Slug glyphs in the 3D pass: depth-tested, lit and resolution independent. */
 export class Slug3DPipeline {
 	private device: GPUDevice;
-	private pipelineSingle: GPURenderPipeline;
-	private pipelineMrt: GPURenderPipeline;
-	private bloomVariants: BloomPipelineVariants;
+	private variants: PipelineVariants;
 	private modelLayout: GPUBindGroupLayout;
 	private fontLayout: GPUBindGroupLayout;
 	private modelPool: BufferPool;
@@ -170,10 +167,7 @@ export class Slug3DPipeline {
 			primitive,
 			multisample,
 		};
-		const { single, mrt } = createBasePipelines(device, base);
-		this.pipelineSingle = single;
-		this.pipelineMrt = mrt;
-		this.bloomVariants = new BloomPipelineVariants(device, base);
+		this.variants = new PipelineVariants(device, base);
 	}
 
 	resetPools(): void {
@@ -332,13 +326,7 @@ export class Slug3DPipeline {
 			instances.subarray(0, instanceCount * INSTANCE_FLOATS),
 		);
 
-		pass.setPipeline(
-			useBloom
-				? this.bloomVariants.get(useMrt)
-				: useMrt
-					? this.pipelineMrt
-					: this.pipelineSingle,
-		);
+		pass.setPipeline(this.variants.get(useMrt, useBloom));
 		pass.setBindGroup(0, cameraBindGroup);
 		pass.setBindGroup(1, modelBindGroup);
 		pass.setBindGroup(2, this.fontBindGroup(font.curvesTex, font.bandsTex));

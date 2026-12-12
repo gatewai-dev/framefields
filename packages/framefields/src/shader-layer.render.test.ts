@@ -39,6 +39,25 @@ describe("Layer.shader", () => {
 		expect(green).toBeLessThan(135);
 	});
 
+	it("starts the shader clock at the layer entrance and keeps uniforms on the composition clock", async () => {
+		const comp = stage();
+		comp.add(
+			Layer.shader({
+				width: W,
+				height: H,
+				startFrame: 12,
+				uniforms: { absolute: (ctx) => ctx.frame / 30 },
+				fragment:
+					"fn shade(uv:vec2f)->vec4f { return vec4f(u.time, u.frame/30.0, u.absolute, 1.0); }",
+			}),
+		);
+		const image = await decodePngPixels(await comp.renderFrame({ frame: 18 }));
+		const pixel = getPixel(image, 32, 32);
+		expect(pixel.r).toBeCloseTo(51, 0);
+		expect(pixel.g).toBeCloseTo(51, 0);
+		expect(pixel.b).toBeCloseTo(153, 0);
+	});
+
 	it("keeps its place and size as a layer", async () => {
 		const comp = stage();
 		comp.add(

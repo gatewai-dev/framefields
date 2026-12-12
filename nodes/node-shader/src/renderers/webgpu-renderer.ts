@@ -142,7 +142,11 @@ export const ShaderWebGPURenderer: WebGPUNodeRenderer = async (args) => {
 	// The block is a multiple of 16 bytes, so it fits any alignment WGSL asks for.
 	const floats = Math.ceil((BUILTIN_FLOATS + names.length) / 4) * 4;
 	const data = new Float32Array(floats);
-	data[0] = signalTiming(props, frame, fps).elapsedSeconds;
+	// A timed layer receives its local frame alongside its parent's elapsedMs.
+	data[0] =
+		props.frame === undefined
+			? signalTiming(props, frame, fps).elapsedSeconds
+			: frame / fps;
 	data[1] = frame;
 	data[2] = targetWidth;
 	data[3] = targetHeight;

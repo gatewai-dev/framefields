@@ -1,0 +1,45 @@
+{
+	"components": "src/components",
+	"assets": {
+		"assets/library/sfx/chime-success.wav": {
+			"sha256": "22264dc3d5f151da831ee3c58549a22421052e63a865959e26b5fb97ce6d56dc",
+			"size": 307244,
+			"url": "https://cdn.framefields.dev/library/files/22264dc3d5f151da831ee3c58549a22421052e63a865959e26b5fb97ce6d56dc.wav"
+		},
+		"assets/library/sfx/click-ui.wav": {
+			"sha256": "445d4eefc992b01c03351da776bc55f7812ee0aecdddd3bafd484a3705019528",
+			"size": 23084,
+			"url": "https://cdn.framefields.dev/library/files/445d4eefc992b01c03351da776bc55f7812ee0aecdddd3bafd484a3705019528.wav"
+		},
+		"assets/library/sfx/glitch-burst.wav": {
+			"sha256": "a7bc6b0102d7f3212b0cb56a17f6cecd21f82c4755cb75f51ab2c13f949dc6cd",
+			"size": 96044,
+			"url": "https://cdn.framefields.dev/library/files/a7bc6b0102d7f3212b0cb56a17f6cecd21f82c4755cb75f51ab2c13f949dc6cd.wav"
+		},
+		"assets/library/sfx/impact-deep.wav": {
+			"sha256": "88609581577afc7fc1f111d1da4507beff8e8ac195e9b249c8e017f4f8abc94a",
+			"size": 307244,
+			"url": "https://cdn.framefields.dev/library/files/88609581577afc7fc1f111d1da4507beff8e8ac195e9b249c8e017f4f8abc94a.wav"
+		},
+		"assets/library/sfx/impact-punch.wav": {
+			"sha256": "8b6a1b7c20c8dd806585fbb3861076bdaf0285fb2cffff0958c6e892036d5052",
+			"size": 115244,
+			"url": "https://cdn.framefields.dev/library/files/8b6a1b7c20c8dd806585fbb3861076bdaf0285fb2cffff0958c6e892036d5052.wav"
+		},
+		"assets/library/sfx/riser-short.wav": {
+			"sha256": "707e7b7e05025562b4e7033a25a776e404ae3c02cb1ebcf1763cbbd638a404ad",
+			"size": 384044,
+			"url": "https://cdn.framefields.dev/library/files/707e7b7e05025562b4e7033a25a776e404ae3c02cb1ebcf1763cbbd638a404ad.wav"
+		},
+		"assets/library/sfx/whoosh-down.wav": {
+			"sha256": "357474863f4c02d1808df341abc79581e61000165edd6cabcd232fa596fd5c11",
+			"size": 153644,
+			"url": "https://cdn.framefields.dev/library/files/357474863f4c02d1808df341abc79581e61000165edd6cabcd232fa596fd5c11.wav"
+		},
+		"assets/library/sfx/whoosh-fast.wav": {
+			"sha256": "e3b320d4323a80ea78deb67cefb9ffd5d68002de197272d0647b5a62d59c5f44",
+			"size": 86444,
+			"url": "https://cdn.framefields.dev/library/files/e3b320d4323a80ea78deb67cefb9ffd5d68002de197272d0647b5a62d59c5f44.wav"
+		}
+	}
+}

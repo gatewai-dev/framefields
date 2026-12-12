@@ -1,3 +1,5 @@
+import { dawnFlags, requestedDawnBackend } from "./dawn.js";
+
 let deviceInstance: GPUDevice | null = null;
 
 let loadPromise: Promise<GPUDevice> | null = null;
@@ -41,20 +43,23 @@ export async function describeGpu(): Promise<GpuAdapterDescription> {
 	return adapterInfo;
 }
 
+/**
+ * Acquires a rendering device. In Node without a `navigator.gpu`, it creates
+ * one with Dawn, on the backend `FRAMEFIELDS_DAWN_BACKEND` names (`vulkan`,
+ * `d3d12`, `metal`, …) or Dawn's default.
+ */
 export async function acquireDevice(
 	opts?: GPURequestAdapterOptions,
 ): Promise<GPUDevice> {
-	if (
-		typeof process !== "undefined" &&
-		!!process.versions?.node &&
-		!(globalThis as any).navigator?.gpu
-	) {
+	const inNode =
+		typeof process !== "undefined" && Boolean(process.versions?.node);
+	if (inNode && !(globalThis as any).navigator?.gpu) {
 		const { create, globals } = await import(
 			/* webpackIgnore: true */ "webgpu"
 		);
 
 		Object.assign(globalThis, globals);
-		const flags: string[] = [];
+		const flags = dawnFlags();
 		if (typeof globalThis.navigator === "undefined") {
 			(globalThis as any).navigator = {
 				gpu: create(flags),
@@ -77,7 +82,14 @@ export async function acquireDevice(
 		(opts?.forceFallbackAdapter
 			? null
 			: await gpu.requestAdapter({ ...opts, forceFallbackAdapter: true }));
-	if (!adapter) throw new Error("WebGPU not available");
+	if (!adapter) {
+		const backend = inNode ? requestedDawnBackend() : undefined;
+		throw new Error(
+			backend
+				? `WebGPU not available: no adapter for FRAMEFIELDS_DAWN_BACKEND=${backend}`
+				: "WebGPU not available",
+		);
+	}
 	adapterInfo = readAdapterInfo(adapter);
 
 	const requiredFeatures: string[] = [];

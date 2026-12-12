@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dawnFlags } from "./dawn.js";
 import {
 	acquireDevice,
 	ensureDevice,
@@ -136,6 +137,31 @@ describe("device management", () => {
 
 			// Should still be valid
 			expect(getDevice()).toBe(mockDevice);
+		});
+	});
+
+	describe("FRAMEFIELDS_DAWN_BACKEND", () => {
+		afterEach(() => vi.unstubAllEnvs());
+
+		it("names the Dawn backend; unset or empty leaves Dawn's default", () => {
+			vi.stubEnv("FRAMEFIELDS_DAWN_BACKEND", undefined);
+			expect(dawnFlags()).toEqual([]);
+			vi.stubEnv("FRAMEFIELDS_DAWN_BACKEND", " ");
+			expect(dawnFlags()).toEqual([]);
+			vi.stubEnv("FRAMEFIELDS_DAWN_BACKEND", " Vulkan ");
+			expect(dawnFlags()).toEqual(["backend=vulkan"]);
+		});
+
+		it("is named by the error when it has no adapter", async () => {
+			vi.stubEnv("FRAMEFIELDS_DAWN_BACKEND", "d3d12");
+			Object.defineProperty(globalThis, "navigator", {
+				value: { gpu: { requestAdapter: async () => null } },
+				configurable: true,
+				writable: true,
+			});
+			await expect(acquireDevice()).rejects.toThrow(
+				"no adapter for FRAMEFIELDS_DAWN_BACKEND=d3d12",
+			);
 		});
 	});
 
